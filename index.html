@@ -22,5 +22,10 @@
   <script src="js/engine.js"></script>
   <script src="js/render_os.js"></script>
   <script src="js/render_apps.js"></script>
+<script>
+  window.addEventListener("error", (e) => {
+    document.body.innerHTML = `<pre style="color:#fff;background:#900;padding:16px;white-space:pre-wrap;">ERROR: ${e.message}\n${e.filename}:${e.lineno}</pre>`;
+    });
+</script>
 </body>
 </html>
