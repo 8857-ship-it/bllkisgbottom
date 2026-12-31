@@ -1,65 +1,89 @@
-function renderMapApp(state) {
-  const m = (records && records.map) || (window.GAME_DATA && window.GAME_DATA.map) || {
-    hotelName: "Hotel Palm Crown",
-    area: "現在地：ホテル客室",
-    venueName: "パーティー会場"
-  };
+(function () {
+  const GAME_DATA = window.GAME_DATA || {};
+  const accounts = GAME_DATA.accounts || {};
+  const messages = GAME_DATA.messages || {};
+  const records = GAME_DATA.records || {};
+  const scenarios = (GAME_DATA.scenarios && GAME_DATA.scenarios.routes) || {};
 
-  return `
-    <div class="screen map-screen">
-      ${renderAppHeader("Map", "go-home")}
-      <div class="map-canvas">
-        <svg viewBox="0 0 390 620" preserveAspectRatio="xMidYMid slice" class="map-svg" xmlns="http://www.w3.org/2000/svg" aria-label="現在地マップ">
-          <rect width="390" height="620" fill="#d9efd6" />
-          <polygon points="0,0 265,0 0,340" fill="#a8dff5" />
-          <polygon points="390,260 390,620 140,620" fill="#68c6ea" />
-          <polygon points="390,235 390,270 110,620 75,620" fill="#f3e6bd" />
+  function escapeHtml(str) {
+    return String(str == null ? "" : str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
 
-          <path d="M90,415 C115,390 155,400 160,435 C165,465 135,485 110,470 C85,455 75,435 90,415 Z" fill="#9bd8f0" />
-          <path d="M275,270 C305,250 345,255 340,285 C335,310 300,320 280,305 C265,295 260,280 275,270 Z" fill="#9bd8f0" />
-          <ellipse cx="305" cy="215" rx="22" ry="12" transform="rotate(-35 305 215)" fill="#b7e4c7" />
-          <ellipse cx="62" cy="520" rx="28" ry="18" transform="rotate(-25 62 520)" fill="#b7e4c7" />
+  function formatTime(minutes) {
+    if (window.GAME_STATE && typeof window.GAME_STATE.formatMinutes === "function") {
+      return window.GAME_STATE.formatMinutes(minutes);
+    }
+    const m = Math.max(0, Number(minutes) || 0);
+    const hh = String(Math.floor(m / 60) % 24).padStart(2, "0");
+    const mm = String(m % 60).padStart(2, "0");
+    return `${hh}:${mm}`;
+  }
 
-          <line x1="-15" y1="365" x2="295" y2="-10" stroke="#c8d0d6" stroke-width="26" />
-          <line x1="-15" y1="365" x2="295" y2="-10" stroke="#e9eef1" stroke-width="20" />
-          <line x1="-15" y1="365" x2="295" y2="-10" stroke="#cfd6dc" stroke-width="1.5" stroke-dasharray="6,6" />
-
-          <path d="M135,175 Q175,190 185,235 Q195,275 155,315 Q120,350 95,390" fill="none" stroke="#eef1f3" stroke-width="9" stroke-linecap="round" />
-          <path d="M170,130 Q215,155 245,195 Q275,230 250,275" fill="none" stroke="#eef1f3" stroke-width="7" stroke-linecap="round" />
-          <path d="M95,390 Q70,455 125,495 Q180,530 225,470" fill="none" stroke="#eef1f3" stroke-width="6" stroke-linecap="round" />
-
-          <g fill="#f7efe3" stroke="#dfd3c0" stroke-width="2">
-            <path d="M95,380 L150,315 L175,335 L120,400 Z" />
-            <path d="M60,365 L105,330 L128,358 L83,393 Z" />
-            <path d="M150,315 L235,230 L262,258 L177,343 Z" />
-            <circle cx="206" cy="286" r="17" fill="#fdfaf5" />
-            <path d="M235,230 L295,180 L330,210 L270,260 Z" />
-            <path d="M285,155 L340,120 L365,155 L310,190 Z" />
-          </g>
-        </svg>
-
-        <div class="map-venue-pin" style="left: 71%; top: 31%;">
-          <span class="map-venue-dot"></span>
-          <span class="map-venue-label">${m.venueName}</span>
-        </div>
-
-        <div class="map-user-marker" style="left: 52.8%; top: 46.1%;" title="現在地">
-          <span class="map-pulse"></span>
-          <span class="map-accuracy"></span>
-          <span class="map-dot"></span>
-        </div>
-
-        <div class="map-scale">
-          <span>50 m</span>
-          <div class="map-scale-bar"></div>
-        </div>
+  function renderAppHeader(title, backAction = "go-home", extraAttr = "") {
+    return `
+      <div class="app-header">
+        <button class="btn tap-press" data-action="${backAction}" ${extraAttr}>戻る</button>
+        <div style="font-weight:700;font-size:15px;">${escapeHtml(title)}</div>
+        <div style="width:52px;"></div>
       </div>
+    `;
+  }
 
-      <div class="map-sheet">
-        <div class="map-sheet-handle"></div>
-        <div class="map-sheet-title">${m.hotelName}</div>
-        <div class="map-sheet-sub">${m.area}</div>
-      </div>
-    </div>
-  `;
-}
+  function getThreadsByApp(appKey) {
+    return Object.keys(accounts)
+      .map((id) => Object.assign({ id }, accounts[id]))
+      .filter((acc) => acc.app === appKey);
+  }
+
+  function getThreadMessages(threadId) {
+    const raw = messages[threadId];
+    if (Array.isArray(raw)) return raw;
+    if (raw && Array.isArray(raw.items)) return raw.items;
+    return [];
+  }
+
+  /* ===== Talk（LINE風） ===== */
+  function renderTalkList(state) {
+    const list = getThreadsByApp("talk");
+    list.sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
+
+    const rows = list.map((acc) => {
+      const msgs = getThreadMessages(acc.id);
+      const last = msgs[msgs.length - 1] || {};
+      const unread = !state.readThreads[acc.id];
+      const badgeClass = acc.muted ? "line-unread is-muted" : "line-unread";
+      const preview = last.text || acc.preview || "メッセージがあります";
+      const timeLabel = last.time || acc.lastTime || "";
+      const color = acc.color || "#64748b";
+
+      return `
+        <div class="line-row" data-action="open-thread" data-thread="${escapeHtml(acc.id)}">
+          <div class="line-avatar" style="background:${escapeHtml(color)};"></div>
+          <div class="line-row-body">
+            <div class="line-row-name">${acc.pinned ? "📌 " : ""}${escapeHtml(acc.name || acc.id)}</div>
+            <div class="line-row-preview">${escapeHtml(preview)}</div>
+          </div>
+          <div class="line-row-meta">
+            <div class="line-row-time">${escapeHtml(timeLabel)}</div>${unread ? `<span class="${badgeClass}">${escapeHtml(acc.unreadCount || 1)}</span>` : ""}
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    return `
+      <div class="screen line-list-screen">
+        <div class="line-list-header">
+          <div class="line-list-top">
+            <button class="line-back-btn is-blue" data-action="go-home">＜ ホーム</button>
+            <div class="line-list-clock">${formatTime(state.minutes)}</div>
+          </div>
+          <div class="line-list-title">Talk</div>
+          <div class="line-tabs">
+            <span class="line-tab is-active">すべて</span>
+            <span class="line-tab">友だち</span>
+            <span class="line-tab">グループ</span>
+            <span class="line-tab">公式</span>
