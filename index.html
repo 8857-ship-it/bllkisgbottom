@@ -26,6 +26,16 @@
   window.addEventListener("error", (e) => {
     document.body.innerHTML = `<pre style="color:#fff;background:#900;padding:16px;white-space:pre-wrap;">ERROR: ${e.message}\n${e.filename}:${e.lineno}</pre>`;
     });
-</script>
+　</script>
+<div>TEST</div>
+  <script>
+    window.addEventListener("error", (e) => {
+      document.body.innerHTML = `<pre style="color:#fff;background:#900;padding:16px;white-space:pre-wrap;">ERROR: ${e.message}\n${e.filename}:${e.lineno}</pre>`;
+    });
+    window.addEventListener("unhandledrejection", (e) => {
+      const reason = e.reason && e.reason.message ? e.reason.message : String(e.reason);
+      document.body.innerHTML = `<pre style="color:#fff;background:#600;padding:16px;white-space:pre-wrap;">PROMISE REJECTION: ${reason}</pre>`;
+    });
+  </script>
 </body>
 </html>
