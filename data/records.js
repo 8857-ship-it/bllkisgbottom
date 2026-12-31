@@ -1,11 +1,6 @@
 window.GAME_DATA = window.GAME_DATA || {};
 
 window.GAME_DATA.records = {
-  mapTimeline: [
-    { time: "20:00 - 23:30", place: "欧州アワード会場", note: "授賞式・レセプション" },
-    { time: "23:45 - 01:15", place: "不明なラウンジ / バー", note: "滞在履歴あり（詳細不明）" },
-    { time: "01:30 - 現在", place: "ホテル（フロア不明）", note: "チェックアウト 10:00" }
-  ],
   searchHistory: [
     "ふつかよい すぐさます",
     "ホテル なくしもの どこに聞く",
@@ -31,4 +26,12 @@ window.GAME_DATA.records = {
     { id: "memo1", title: "チェックアウト前", locked: false, body: "時計どこ？ 鍵も確認。" },
     { id: "memo2", title: "（鍵）昨夜の控え", locked: true, body: "03:42 / 複数の気配あり" }
   ]
+};
+
+window.GAME_DATA = window.GAME_DATA || {};
+
+window.GAME_DATA.map = {
+  hotelName: "Hotel Palm Crown",
+  area: "現在地：ホテル客室",
+  venueName: "パーティー会場"
 };
