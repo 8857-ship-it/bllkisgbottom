@@ -75,7 +75,9 @@
         state.meta.unlockedSpecial = true;
       }
     }
-    window.GAME_STATE.saveState(state);
+    if (window.GAME_STATE && typeof window.GAME_STATE.saveState === "function") {
+      window.GAME_STATE.saveState(state);
+    }
   }
 
   function tryUnlockHidden(state, code) {
@@ -107,12 +109,113 @@
     return next;
   }
 
+  function getAppEl() {
+    return document.getElementById("app");
+  }
+
+  function saveSafe(state) {
+    if (window.GAME_STATE && typeof window.GAME_STATE.saveState === "function") {
+      window.GAME_STATE.saveState(state);
+    }
+  }
+
+  function render(state) {
+    const app = getAppEl();
+    if (!app || !window.RENDER_OS) return;
+
+    const status = typeof window.RENDER_OS.renderStatusBar === "function"
+      ? window.RENDER_OS.renderStatusBar(state)
+      : "";
+
+    let bodyHtml = "";
+    if (state.screen === "ending" && typeof window.RENDER_OS.renderEndingScreen === "function") {
+      bodyHtml = window.RENDER_OS.renderEndingScreen(state);
+    } else if (state.screen === "home" && typeof window.RENDER_OS.renderHomeScreen === "function") {
+      bodyHtml = window.RENDER_OS.renderHomeScreen(state);
+    } else if (state.screen === "app" && window.RENDER_APPS && typeof window.RENDER_APPS.renderApp === "function") {
+      bodyHtml = window.RENDER_APPS.renderApp(state);
+    } else if (typeof window.RENDER_OS.renderLockScreen === "function") {
+      bodyHtml = window.RENDER_OS.renderLockScreen(state);
+    }
+
+    app.innerHTML = `${status}${bodyHtml}`;
+  }
+
+  function bindEvents(getState, setState) {
+    document.addEventListener("click", (e) => {
+      const target = e.target.closest("[data-action]");
+      if (!target) return;
+
+      const action = target.dataset.action;
+      const state = getState();
+
+      if (action === "unlock") {
+        state.screen = "home";
+        saveSafe(state);
+        render(state);
+      } else if (action === "lock") {
+        state.screen = "lock";
+        saveSafe(state);
+        render(state);
+      } else if (action === "go-home") {
+        state.screen = "home";
+        state.activeApp = "";
+        saveSafe(state);
+        render(state);
+      } else if (action === "dismiss-toast") {
+        state.toast = "";
+        render(state);
+      } else if (action === "next-loop") {
+        const next = startNextLoop(state);
+        setState(next);
+        saveSafe(next);
+        render(next);
+      } else if (action === "open-app") {
+        const appId = target.dataset.app || "talk";
+        state.screen = "app";
+        state.activeApp = appId;
+        if (window.RENDER_APPS && typeof window.RENDER_APPS.renderApp === "function") {
+          state.toast = "";
+        } else {
+          state.toast = `${appId} を開きました`;
+          state.screen = "home";
+        }
+        saveSafe(state);
+        render(state);
+      }
+    });
+  }
+
+  function init() {
+    if (!window.GAME_STATE) return;
+    const meta = typeof window.GAME_STATE.loadMeta === "function"
+      ? window.GAME_STATE.loadMeta()
+      : { loopCount: 1, clearedRoutes: [], unlockedSpecial: false };
+
+    let state = typeof window.GAME_STATE.loadState === "function"
+      ? window.GAME_STATE.loadState()
+      : null;
+
+    if (!state || !state.screen || !state.meta) {
+      state = window.GAME_STATE.createInitialState(meta);
+    }
+
+    bindEvents(
+      () => state,
+      (next) => { state = next; }
+    );
+    render(state);
+  }
+
+  document.addEventListener("DOMContentLoaded", init);
+
   window.GAME_ENGINE = {
     advanceTime,
     markThreadRead,
     lockRoute,
     triggerEnding,
     tryUnlockHidden,
-    startNextLoop
+    startNextLoop,
+    render
   };
 })();
