@@ -60,24 +60,21 @@
     `,
     gram: `
       <svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-         <defs>
-           <linearGradient id="gramCamBg" x1="0" y1="0" x2="1" y2="1">
-             <stop offset="0%" stop-color="#3b82f6" />
-             <stop offset="100%" stop-color="#1e293b" />
-           </linearGradient>
-         </defs>
-         <!-- 背景 -->
-         <rect width="64" height="64" rx="15" fill="url(#gramCamBg)" />
-         <!-- シャッターボタン -->
-         <rect x="40" y="17" width="8" height="4" rx="1.5" fill="#ffffff" opacity="0.9" />
-         <!-- カメラ本体 -->
-         <path d="M14 23C14 21.3 15.3 20 17 20H22L24.5 16.5C25 15.8 25.8 15.4 26.7 15.4H37.3C38.2 15.4 39 15.8 39.5 16.5L42 20H47C48.7 20 50 21.3 50 23V43C50 44.7 48.7 46 47 46H17C15.3 46 14 44.7 14 43V23Z" fill="#ffffff" />
-         <!-- レンズ外枠 -->
-         <circle cx="32" cy="33" r="9.5" fill="#1e293b" />
-         <!-- レンズ内枠 -->
-         <circle cx="32" cy="33" r="6" fill="#60a5fa" />
-         <!-- レンズ反射 -->
-         <circle cx="29.8" cy="30.8" r="1.8" fill="#ffffff" opacity="0.9" />
+        <defs>
+          <radialGradient id="gramOrigBg" cx="25%" cy="105%" r="120%">
+            <stop offset="0%" stop-color="#fdf497" />
+            <stop offset="10%" stop-color="#fdf497" />
+            <stop offset="45%" stop-color="#fd5949" />
+            <stop offset="68%" stop-color="#d6249f" />
+            <stop offset="100%" stop-color="#285aeb" />
+          </radialGradient>
+        </defs>
+        <rect width="64" height="64" fill="url(#gramOrigBg)" />
+        <rect x="40" y="17" width="8" height="4" rx="1.5" fill="#ffffff" opacity="0.9" />
+        <path d="M14 23C14 21.3 15.3 20 17 20H22L24.5 16.5C25 15.8 25.8 15.4 26.7 15.4H37.3C38.2 15.4 39 15.8 39.5 16.5L42 20H47C48.7 20 50 21.3 50 23V43C50 44.7 48.7 46 47 46H17C15.3 46 14 44.7 14 43V23Z" fill="#ffffff" />
+        <circle cx="32" cy="33" r="9.5" fill="#8b2671" />
+        <circle cx="32" cy="33" r="6" fill="#d6249f" />
+        <circle cx="29.8" cy="30.8" r="1.8" fill="#ffffff" opacity="0.9" />
       </svg>
     `,
     map: `
