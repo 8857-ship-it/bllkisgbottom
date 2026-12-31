@@ -26,11 +26,11 @@
       "data/scenarios.js",
       "data/records.js",
 
-      // 処理・描画（後から読み込む）
+      // 処理・描画（engine.js を一番最後にする）
       "js/state.js",
-      "js/engine.js",
       "js/render_os.js",
-      "js/render_apps.js"
+      "js/render_apps.js",
+      "js/engine.js"
     ];
 
     cssFiles.forEach((path) => {
