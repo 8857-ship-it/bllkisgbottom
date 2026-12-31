@@ -6,6 +6,44 @@
   const scenarios = GAME_DATA.scenarios || {};
   const routes = scenarios.routes || {};
 
+  let currentLineTab = "all";
+
+  function getLineCategory(acc) {
+    if (acc.official) return "official";
+    if (acc.isGroup || acc.group || acc.type === "group") return "groups";
+    const name = acc.name || "";
+    if (name === "潔家" || name.includes("サッカー部") || name.includes("グループ")) {
+      return "groups";
+    }
+    return "friends";
+  }
+
+  function getTimeLabel(state) {
+    if (window.GAME_STATE && typeof window.GAME_STATE.formatMinutes === "function") {
+      return window.GAME_STATE.formatMinutes(state.minutes);
+    }
+    return "";
+  }
+
+  document.addEventListener("click", (e) => {
+    const tabBtn = e.target.closest("[data-line-tab]");
+    if (!tabBtn) return;
+    const nextTab = tabBtn.getAttribute("data-line-tab") || "all";
+    currentLineTab = nextTab;
+
+    const container = tabBtn.closest(".line-list-screen");
+    if (!container) return;
+
+    container.querySelectorAll("[data-line-tab]").forEach((btn) => {
+      btn.classList.toggle("is-active", btn.getAttribute("data-line-tab") === nextTab);
+    });
+
+    container.querySelectorAll(".line-row").forEach((row) => {
+      const cat = row.getAttribute("data-line-cat") || "friends";
+      row.style.display = nextTab === "all" || cat === nextTab ? "flex" : "none";
+    });
+  });
+
   function renderAppHeader(title, backAction, rightHtml = "") {
     return `
       <div class="app-header">
@@ -16,7 +54,139 @@
     `;
   }
 
+  function renderTalkList(state) {
+    const ids = Object.keys(accounts).filter((id) => accounts[id].app === "talk");
+    const tabs = [
+      { key: "all", label: "すべて" },
+      { key: "friends", label: "友だち" },
+      { key: "groups", label: "グループ" },
+      { key: "official", label: "公式" }
+    ];
+
+    const tabButtons = tabs.map((t) => `
+      <button type="button" class="line-tab${currentLineTab === t.key ? " is-active" : ""}" data-line-tab="${t.key}">
+        ${t.label}
+      </button>
+    `).join("");
+
+    const rows = ids.map((id) => {
+      const acc = accounts[id];
+      const cat = getLineCategory(acc);
+      const visible = currentLineTab === "all" || cat === currentLineTab;
+      const list = messages[id] || [];
+      const last = list[list.length - 1];
+      const unread = !state.readThreads[id];
+      const badge = unread
+        ? `<span class="line-unread${acc.muted ? " is-muted" : ""}">1</span>`
+        : "";
+
+      return `
+        <div class="line-row tap-press" data-action="open-thread" data-thread="${id}" data-line-cat="${cat}" style="${visible ? "" : "display:none;"}">
+          <div class="line-avatar" style="background:${acc.iconColor || "#9ca3af"};"></div>
+          <div class="line-row-body">
+            <div class="line-row-name">${acc.pinned ? "📌 " : ""}${acc.name}</div>
+            <div class="line-row-preview">${last ? last.text : ""}</div>
+          </div>
+          <div class="line-row-meta">
+            <span class="line-row-time">${last ? last.time : ""}</span>
+            ${badge}
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    return `
+      <div class="screen line-list-screen">
+        <div class="line-list-header">
+          <div class="line-list-top">
+            <button type="button" class="line-back-btn is-blue tap-press" data-action="go-home">‹ ホーム</button>
+            <span class="line-list-clock">${getTimeLabel(state)}</span>
+          </div>
+          <div class="line-list-title">トーク</div>
+          <div class="line-tabs">${tabButtons}</div>
+        </div>
+        <div class="line-list-scroll">${rows}</div>
+      </div>
+    `;
+  }
+
+  function renderTalkThread(state, threadId) {
+    const acc = accounts[threadId] || { name: threadId, app: "talk" };
+    const baseList = messages[threadId] || [];
+    const replied = state.repliedThreads[threadId];
+
+    const bubbles = baseList.map((m, idx) => {
+      const divider = idx === baseList.length - 1 && !state.readThreads[threadId]
+        ? `<div class="line-unread-divider"><span>ここから未読メッセージ</span></div>`
+        : "";
+
+      if (m.from === "me") {
+        return `
+          ${divider}
+          <div class="line-msg-row is-me">
+            ${m.time ? `<span class="line-msg-time">${m.time}</span>` : ""}
+            <div class="line-bubble me">${m.text}</div>
+          </div>
+        `;
+      }
+
+      return `
+        ${divider}
+        <div class="line-msg-row">
+          <div class="line-msg-col">
+            ${m.sender ? `<div class="line-msg-sender">${m.sender}</div>` : ""}
+            <div class="line-bubble">${m.text}</div>
+          </div>
+          ${m.time ? `<span class="line-msg-time">${m.time}</span>` : ""}
+        </div>
+      `;
+    }).join("");
+
+    const replyBubble = replied && routes[threadId]
+      ? `<div class="line-msg-row is-me"><div class="line-bubble me">${routes[threadId].replyText}</div></div>`
+      : "";
+
+    let actions = "";
+    if (acc.official) {
+      actions = `
+        <div class="rich-menu">
+          <button class="btn tap-press" data-action="toast" data-msg="新作スパイクの案内を表示しました">新作を見る</button>
+          <button class="btn tap-press" data-action="toast" data-msg="キャンペーン対象外です">特典確認</button>
+        </div>
+      `;
+    } else if (routes[threadId] && threadId !== "ego") {
+      const label = threadId === "nagi" ? "返信して通話・風呂場を確認" : "この相手に返信して確定";
+      actions = `
+        <div class="rich-menu" style="grid-template-columns:1fr;">
+          <button class="btn tap-press key-hit" data-action="lock-route" data-route="${threadId}">${label}</button>
+        </div>
+      `;
+    } else if (scenarios.hints && scenarios.hints[threadId]) {
+      actions = `
+        <div class="rich-menu" style="grid-template-columns:1fr;">
+          <div class="line-hint-text">目撃メモ：${scenarios.hints[threadId]}</div>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="screen line-chat-screen">
+        <div class="line-chat-header">
+          <button type="button" class="line-back-btn is-white tap-press" data-action="open-app">‹ トーク</button>
+          <div class="line-chat-title">${acc.name}</div>
+          <div class="line-chat-spacer"></div>
+        </div>
+        <div class="line-chat-scroll">${bubbles}${replyBubble}</div>
+        ${actions}
+      </div>
+    `;
+  }
+
   function renderThreadList(state, appKey, title) {
+    if (appKey === "talk") {
+      return renderTalkList(state);
+    }
+
     const ids = Object.keys(accounts).filter((id) => accounts[id].app === appKey);
     const rows = ids.map((id) => {
       const acc = accounts[id];
@@ -87,6 +257,10 @@
 
   function renderThreadView(state, threadId) {
     const acc = accounts[threadId] || { name: threadId, app: "talk" };
+    if (acc.app === "talk") {
+      return renderTalkThread(state, threadId);
+    }
+
     const baseList = messages[threadId] || [];
     const replied = state.repliedThreads[threadId];
 
