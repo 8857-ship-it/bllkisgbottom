@@ -3,6 +3,15 @@
   const cfg = GAME_DATA.config || {};
   const scenarios = (GAME_DATA.scenarios && GAME_DATA.scenarios.routes) || {};
 
+  let currentState = null;
+  let eventsBound = false;
+
+  function saveSafe(state) {
+    if (window.GAME_STATE && typeof window.GAME_STATE.saveState === "function") {
+      window.GAME_STATE.saveState(state);
+    }
+  }
+
   function advanceTime(state, minutesDelta = 1, batteryDelta = 0) {
     if (minutesDelta > 0) {
       state.minutes += minutesDelta;
@@ -20,6 +29,9 @@
 
   function checkEgoCalls(state) {
     const calls = cfg.egoCalls || [];
+    if (!window.GAME_STATE || typeof window.GAME_STATE.formatMinutes !== "function") {
+      return;
+    }
     const current = window.GAME_STATE.formatMinutes(state.minutes);
     calls.forEach((hhmm) => {
       if (current >= hhmm && !state.triggeredEgoCalls[hhmm]) {
@@ -75,9 +87,7 @@
         state.meta.unlockedSpecial = true;
       }
     }
-    if (window.GAME_STATE && typeof window.GAME_STATE.saveState === "function") {
-      window.GAME_STATE.saveState(state);
-    }
+    saveSafe(state);
   }
 
   function tryUnlockHidden(state, code) {
@@ -113,101 +123,131 @@
     return document.getElementById("app");
   }
 
-  function saveSafe(state) {
-    if (window.GAME_STATE && typeof window.GAME_STATE.saveState === "function") {
-      window.GAME_STATE.saveState(state);
-    }
+  function showError(message) {
+    const app = getAppEl();
+    if (!app) return;
+    const pre = document.createElement("pre");
+    pre.style.cssText = "color:#fff;background:#700;padding:16px;margin:16px;border-radius:8px;white-space:pre-wrap;font-size:12px;";
+    pre.textContent = String(message);
+    app.innerHTML = "";
+    app.appendChild(pre);
   }
 
   function render(state) {
     const app = getAppEl();
-    if (!app || !window.RENDER_OS) return;
-
-    const status = typeof window.RENDER_OS.renderStatusBar === "function"
-      ? window.RENDER_OS.renderStatusBar(state)
-      : "";
-
-    let bodyHtml = "";
-    if (state.screen === "ending" && typeof window.RENDER_OS.renderEndingScreen === "function") {
-      bodyHtml = window.RENDER_OS.renderEndingScreen(state);
-    } else if (state.screen === "home" && typeof window.RENDER_OS.renderHomeScreen === "function") {
-      bodyHtml = window.RENDER_OS.renderHomeScreen(state);
-    } else if (state.screen === "app" && window.RENDER_APPS && typeof window.RENDER_APPS.renderApp === "function") {
-      bodyHtml = window.RENDER_APPS.renderApp(state);
-    } else if (typeof window.RENDER_OS.renderLockScreen === "function") {
-      bodyHtml = window.RENDER_OS.renderLockScreen(state);
+    if (!app) return;
+    if (!window.RENDER_OS) {
+      showError("RENDER_OS が読み込まれていません");
+      return;
     }
 
-    app.innerHTML = `${status}${bodyHtml}`;
+    try {
+      const status = typeof window.RENDER_OS.renderStatusBar === "function"
+        ? window.RENDER_OS.renderStatusBar(state)
+        : "";
+
+      let bodyHtml = "";
+      if (state.screen === "ending" && typeof window.RENDER_OS.renderEndingScreen === "function") {
+        bodyHtml = window.RENDER_OS.renderEndingScreen(state);
+      } else if (state.screen === "app" && window.RENDER_APPS && typeof window.RENDER_APPS.renderApp === "function") {
+        bodyHtml = window.RENDER_APPS.renderApp(state);
+      } else if ((state.screen === "home" || state.screen === "app") && typeof window.RENDER_OS.renderHomeScreen === "function") {
+        bodyHtml = window.RENDER_OS.renderHomeScreen(state);
+      } else if (typeof window.RENDER_OS.renderLockScreen === "function") {
+        bodyHtml = window.RENDER_OS.renderLockScreen(state);
+      } else {
+        showError(`描画関数が見つかりません（screen: ${state.screen}）`);
+        return;
+      }
+
+      app.innerHTML = `${status}${bodyHtml}`;
+    } catch (err) {
+      showError(`RENDER ERROR:\n${err && err.stack ? err.stack : err}`);
+    }
   }
 
-  function bindEvents(getState, setState) {
+  function bindEvents() {
+    if (eventsBound) return;
+    eventsBound = true;
+
     document.addEventListener("click", (e) => {
       const target = e.target.closest("[data-action]");
-      if (!target) return;
+      if (!target || !currentState) return;
 
       const action = target.dataset.action;
-      const state = getState();
 
       if (action === "unlock") {
-        state.screen = "home";
-        saveSafe(state);
-        render(state);
+        currentState.screen = "home";
+        saveSafe(currentState);
+        render(currentState);
       } else if (action === "lock") {
-        state.screen = "lock";
-        saveSafe(state);
-        render(state);
+        currentState.screen = "lock";
+        saveSafe(currentState);
+        render(currentState);
       } else if (action === "go-home") {
-        state.screen = "home";
-        state.activeApp = "";
-        saveSafe(state);
-        render(state);
+        currentState.screen = "home";
+        currentState.activeApp = "";
+        saveSafe(currentState);
+        render(currentState);
       } else if (action === "dismiss-toast") {
-        state.toast = "";
-        render(state);
+        currentState.toast = "";
+        render(currentState);
       } else if (action === "next-loop") {
-        const next = startNextLoop(state);
-        setState(next);
-        saveSafe(next);
-        render(next);
+        currentState = startNextLoop(currentState);
+        saveSafe(currentState);
+        render(currentState);
       } else if (action === "open-app") {
         const appId = target.dataset.app || "talk";
-        state.screen = "app";
-        state.activeApp = appId;
         if (window.RENDER_APPS && typeof window.RENDER_APPS.renderApp === "function") {
-          state.toast = "";
+          currentState.screen = "app";
+          currentState.activeApp = appId;
+          currentState.toast = "";
         } else {
-          state.toast = `${appId} を開きました`;
-          state.screen = "home";
+          currentState.screen = "home";
+          currentState.toast = `${appId} を開きました`;
         }
-        saveSafe(state);
-        render(state);
+        saveSafe(currentState);
+        render(currentState);
       }
     });
   }
 
   function init() {
-    if (!window.GAME_STATE) return;
-    const meta = typeof window.GAME_STATE.loadMeta === "function"
-      ? window.GAME_STATE.loadMeta()
-      : { loopCount: 1, clearedRoutes: [], unlockedSpecial: false };
+    try {
+      if (!window.GAME_STATE) {
+        showError("GAME_STATE が読み込まれていません");
+        return;
+      }
 
-    let state = typeof window.GAME_STATE.loadState === "function"
-      ? window.GAME_STATE.loadState()
-      : null;
+      const meta = typeof window.GAME_STATE.loadMeta === "function"
+        ? window.GAME_STATE.loadMeta()
+        : { loopCount: 1, clearedRoutes: [], unlockedSpecial: false };
 
-    if (!state || !state.screen || !state.meta) {
-      state = window.GAME_STATE.createInitialState(meta);
+      let state = typeof window.GAME_STATE.loadState === "function"
+        ? window.GAME_STATE.loadState()
+        : null;
+
+      if (!state || !state.screen || !state.meta || !Array.isArray(state.meta.clearedRoutes)) {
+        if (typeof window.GAME_STATE.createInitialState !== "function") {
+          showError("GAME_STATE.createInitialState が見つかりません");
+          return;
+        }
+        state = window.GAME_STATE.createInitialState(meta);
+      }
+
+      currentState = state;
+      bindEvents();
+      render(currentState);
+    } catch (err) {
+      showError(`INIT ERROR:\n${err && err.stack ? err.stack : err}`);
     }
-
-    bindEvents(
-      () => state,
-      (next) => { state = next; }
-    );
-    render(state);
   }
 
-  document.addEventListener("DOMContentLoaded", init);
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
 
   window.GAME_ENGINE = {
     advanceTime,
