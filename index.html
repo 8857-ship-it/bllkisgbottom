@@ -4,23 +4,48 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>09:30</title>
-  <link rel="stylesheet" href="css/os.css">
-  <link rel="stylesheet" href="css/apps.css?v=5">
 </head>
 <body>
   <div id="app"></div>
 
-  <!-- データ（先に読み込む） -->
-  <script src="data/config.js"></script>
-  <script src="data/accounts.js"></script>
-  <script src="data/messages.js"></script>
-  <script src="data/scenarios.js"></script>
-  <script src="data/records.js"></script>
+  <script>
+    // 制作中はこのままでOK（開くたびに自動で別バージョン扱いになる）
+    // 公開するときだけ "1" のように固定文字へ変える
+    const VER = Date.now();
 
-  <!-- 処理・描画（後から読み込む） -->
-  <script src="js/state.js"></script>
-  <script src="js/engine.js"></script>
-  <script src="js/render_os.js"></script>
-  <script src="js/render_apps.js"></script>
+    const cssFiles = [
+      "css/os.css",
+      "css/apps.css"
+    ];
+
+    const jsFiles = [
+      // データ（先に読み込む）
+      "data/config.js",
+      "data/accounts.js",
+      "data/messages.js",
+      "data/scenarios.js",
+      "data/records.js",
+
+      // 処理・描画（後から読み込む）
+      "js/state.js",
+      "js/engine.js",
+      "js/render_os.js",
+      "js/render_apps.js"
+    ];
+
+    cssFiles.forEach((path) => {
+      const link = document.createElement("link");
+      link.rel = "stylesheet";
+      link.href = `${path}?v=${VER}`;
+      document.head.appendChild(link);
+    });
+
+    jsFiles.forEach((path) => {
+      const script = document.createElement("script");
+      script.src = `${path}?v=${VER}`;
+      script.async = false; // 書いた順番のまま実行する
+      document.body.appendChild(script);
+    });
+  </script>
 </body>
 </html>
