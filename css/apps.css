@@ -162,7 +162,9 @@
   color: var(--text-main);
   border-radius: 12px;
   padding: 10px 14px;
-  font-size: 13px
+  font-size: 13px;
+  cursor: pointer;
+}
 
 /* ===== ステータスバー＆iOS風ホーム画面 ===== */
 .ios-sb-time {
@@ -180,19 +182,21 @@
   font-variant-numeric: tabular-nums;
 }
 
-.home-screen {
+.screen.home-screen {
   position: relative;
   flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 14px 18px 16px;
+  padding: 14px 18px 26px;
   gap: 18px;
+  box-sizing: border-box;
   background-size: cover;
   background-position: center;
   overflow: hidden;
 }
 
-.home-screen::before {
+.screen.home-screen::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -202,24 +206,25 @@
   z-index: 0;
 }
 
-.home-screen > * {
+.screen.home-screen > * {
   position: relative;
   z-index: 1;
 }
 
-.home-screen .toast-banner {
+.screen.home-screen .toast-banner {
   z-index: 20;
 }
 
-.ios-widget-row {
+.home-screen .ios-widget-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
 
-.ios-widget {
+.home-screen .ios-widget {
   padding: 13px 14px;
   border-radius: 22px;
+  box-sizing: border-box;
   background: rgba(255, 255, 255, 0.16);
   border: 1px solid rgba(255, 255, 255, 0.22);
   backdrop-filter: blur(20px);
@@ -231,33 +236,33 @@
   gap: 3px;
 }
 
-.ios-widget-kicker {
+.home-screen .ios-widget-kicker {
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.08em;
   color: rgba(255, 255, 255, 0.72);
 }
 
-.ios-widget-main {
+.home-screen .ios-widget-main {
   font-size: 22px;
   font-weight: 700;
   line-height: 1.2;
   font-variant-numeric: tabular-nums;
 }
 
-.ios-widget-sub {
+.home-screen .ios-widget-sub {
   font-size: 11px;
   color: rgba(255, 255, 255, 0.8);
 }
 
-.ios-grid {
+.home-screen .ios-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 20px 12px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 20px 10px;
   padding: 2px 2px 0;
 }
 
-.ios-tile {
+.home-screen .ios-tile {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -268,18 +273,18 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-.ios-tile.is-dock {
+.home-screen .ios-tile.is-dock {
   gap: 0;
 }
 
-.ios-icon-wrap {
+.home-screen .ios-icon-wrap {
   position: relative;
-  width: 100%;
-  max-width: 58px;
-  aspect-ratio: 1 / 1;
+  width: 58px;
+  height: 58px;
+  flex-shrink: 0;
 }
 
-.ios-icon {
+.home-screen .ios-icon {
   width: 100%;
   height: 100%;
   border-radius: 23.5%;
@@ -288,13 +293,13 @@
   background: rgba(255, 255, 255, 0.12);
 }
 
-.ios-icon svg {
+.home-screen .ios-icon svg {
   display: block;
   width: 100%;
   height: 100%;
 }
 
-.ios-badge {
+.home-screen .ios-badge {
   position: absolute;
   top: -6px;
   right: -6px;
@@ -316,7 +321,7 @@
   box-sizing: border-box;
 }
 
-.ios-label {
+.home-screen .ios-label {
   max-width: 100%;
   font-size: 11px;
   font-weight: 500;
@@ -328,7 +333,7 @@
   text-overflow: ellipsis;
 }
 
-.ios-bottom-area {
+.home-screen .ios-bottom-area {
   margin-top: auto;
   display: flex;
   flex-direction: column;
@@ -336,9 +341,16 @@
   gap: 14px;
 }
 
-.ios-search-pill {
+.home-screen button.ios-search-pill {
+  appearance: none;
+  -webkit-appearance: none;
+  width: auto;
+  margin: 0;
+  box-shadow: none;
+  font-family: inherit;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
   padding: 6px 14px;
   border-radius: 999px;
@@ -349,16 +361,17 @@
   color: #ffffff;
   font-size: 12px;
   font-weight: 500;
+  line-height: 1.2;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
 
-.ios-dock {
+.home-screen .ios-dock {
   width: 100%;
   box-sizing: border-box;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 12px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
   padding: 12px 14px;
   border-radius: 30px;
   background: rgba(255, 255, 255, 0.18);
@@ -369,10 +382,14 @@
 }
 
 @media (max-width: 360px) {
-  .ios-grid {
+  .home-screen .ios-grid {
     gap: 16px 8px;
   }
-  .ios-dock {
+  .home-screen .ios-icon-wrap {
+    width: 52px;
+    height: 52px;
+  }
+  .home-screen .ios-dock {
     padding: 10px;
     gap: 8px;
   }
