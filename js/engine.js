@@ -6,6 +6,22 @@
   let currentState = null;
   let eventsBound = false;
 
+  function ensureDefaults(state) {
+    if (!state.readThreads) state.readThreads = {};
+    if (!state.repliedThreads) state.repliedThreads = {};
+    if (!state.triggeredEgoCalls) state.triggeredEgoCalls = {};
+    if (!state.gramTab) state.gramTab = "main";
+    if (!state.mailFolder) state.mailFolder = "inbox";
+    if (typeof state.passcodeAttempts !== "number") state.passcodeAttempts = 0;
+    if (!state.meta) {
+      state.meta = { loopCount: 1, clearedRoutes: [], unlockedSpecial: false };
+    }
+    if (!Array.isArray(state.meta.clearedRoutes)) {
+      state.meta.clearedRoutes = [];
+    }
+    return state;
+  }
+
   function saveSafe(state) {
     if (window.GAME_STATE && typeof window.GAME_STATE.saveState === "function") {
       window.GAME_STATE.saveState(state);
@@ -113,7 +129,7 @@
       clearedRoutes: state.meta.clearedRoutes.slice(),
       unlockedSpecial: Boolean(state.meta.unlockedSpecial)
     };
-    const next = window.GAME_STATE.createInitialState(prevMeta);
+    const next = ensureDefaults(window.GAME_STATE.createInitialState(prevMeta));
     next.screen = "home";
     next.toast = `${next.meta.loopCount}周目を開始しました`;
     return next;
@@ -146,12 +162,16 @@
         ? window.RENDER_OS.renderStatusBar(state)
         : "";
 
+      const toastHtml = state.screen !== "home" && state.toast
+        ? `<div class="toast-banner" data-action="dismiss-toast">${state.toast}</div>`
+        : "";
+
       let bodyHtml = "";
       if (state.screen === "ending" && typeof window.RENDER_OS.renderEndingScreen === "function") {
         bodyHtml = window.RENDER_OS.renderEndingScreen(state);
-      } else if (state.screen === "app" && window.RENDER_APPS && typeof window.RENDER_APPS.renderApp === "function") {
-        bodyHtml = window.RENDER_APPS.renderApp(state);
-      } else if ((state.screen === "home" || state.screen === "app") && typeof window.RENDER_OS.renderHomeScreen === "function") {
+      } else if ((state.screen === "app" || state.screen === "thread") && window.RENDER_APPS && typeof window.RENDER_APPS.renderAppScreen === "function") {
+        bodyHtml = window.RENDER_APPS.renderAppScreen(state);
+      } else if ((state.screen === "home" || state.screen === "app" || state.screen === "thread") && typeof window.RENDER_OS.renderHomeScreen === "function") {
         bodyHtml = window.RENDER_OS.renderHomeScreen(state);
       } else if (typeof window.RENDER_OS.renderLockScreen === "function") {
         bodyHtml = window.RENDER_OS.renderLockScreen(state);
@@ -160,7 +180,15 @@
         return;
       }
 
-      app.innerHTML = `${status}${bodyHtml}`;
+      app.innerHTML = `
+        <div class="phone-frame">
+          <div class="dynamic-island"></div>
+          ${status}
+          ${toastHtml}
+          ${bodyHtml}
+          <div class="home-indicator"></div>
+        </div>
+      `;
     } catch (err) {
       showError(`RENDER ERROR:\n${err && err.stack ? err.stack : err}`);
     }
@@ -187,24 +215,65 @@
       } else if (action === "go-home") {
         currentState.screen = "home";
         currentState.activeApp = "";
+        currentState.activeThread = "";
         saveSafe(currentState);
         render(currentState);
       } else if (action === "dismiss-toast") {
         currentState.toast = "";
+        saveSafe(currentState);
         render(currentState);
       } else if (action === "next-loop") {
         currentState = startNextLoop(currentState);
         saveSafe(currentState);
         render(currentState);
       } else if (action === "open-app") {
-        const appId = target.dataset.app || "talk";
-        if (window.RENDER_APPS && typeof window.RENDER_APPS.renderApp === "function") {
-          currentState.screen = "app";
-          currentState.activeApp = appId;
-          currentState.toast = "";
-        } else {
-          currentState.screen = "home";
-          currentState.toast = `${appId} を開きました`;
+        const appId = target.dataset.app || currentState.activeApp || "talk";
+        currentState.activeApp = appId;
+        currentState.activeThread = "";
+        currentState.screen = "app";
+        saveSafe(currentState);
+        render(currentState);
+      } else if (action === "open-thread") {
+        const threadId = target.dataset.thread;
+        if (!threadId) return;
+        const acc = (GAME_DATA.accounts && GAME_DATA.accounts[threadId]) || {};
+        const wasUnread = !currentState.readThreads[threadId];
+        const timeCost = wasUnread && typeof acc.timeCost === "number" ? acc.timeCost : 0;
+        currentState.activeThread = threadId;
+        currentState.screen = "thread";
+        markThreadRead(currentState, threadId, timeCost);
+        saveSafe(currentState);
+        render(currentState);
+      } else if (action === "gram-tab") {
+        currentState.gramTab = target.dataset.tab || "main";
+        saveSafe(currentState);
+        render(currentState);
+      } else if (action === "mail-folder") {
+        currentState.mailFolder = target.dataset.folder || "inbox";
+        saveSafe(currentState);
+        render(currentState);
+      } else if (action === "toast") {
+        currentState.toast = target.dataset.msg || "";
+        saveSafe(currentState);
+        render(currentState);
+      } else if (action === "lock-route") {
+        const routeKey = target.dataset.route;
+        if (!routeKey) return;
+        lockRoute(currentState, routeKey);
+        saveSafe(currentState);
+        render(currentState);
+      } else if (action === "unlock-photo") {
+        const input = document.getElementById("photo-pass-input");
+        tryUnlockHidden(currentState, input ? input.value : "");
+        saveSafe(currentState);
+        render(currentState);
+      } else if (action === "unlock-special") {
+        const input = document.getElementById("special-pass-input");
+        if (tryUnlockHidden(currentState, input ? input.value : "")) {
+          const locked = lockRoute(currentState, "special");
+          if (!locked) {
+            triggerEnding(currentState, "special");
+          }
         }
         saveSafe(currentState);
         render(currentState);
@@ -235,7 +304,7 @@
         state = window.GAME_STATE.createInitialState(meta);
       }
 
-      currentState = state;
+      currentState = ensureDefaults(state);
       bindEvents();
       render(currentState);
     } catch (err) {
