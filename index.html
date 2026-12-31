@@ -9,29 +9,33 @@
 </head>
 <body>
   <div id="app"></div>
-  <div>TEST</div>
+  <div id="debug-log" style="position:fixed;bottom:8px;left:8px;right:8px;z-index:99999;background:#111;color:#0f0;font-size:12px;padding:8px;border:1px solid #444;white-space:pre-wrap;"></div>
 
-  <!-- データ（先に読み込む） -->
   <script src="data/config.js"></script>
   <script src="data/accounts.js"></script>
   <script src="data/messages.js"></script>
   <script src="data/scenarios.js"></script>
   <script src="data/records.js"></script>
 
-  <!-- 処理・描画（後から読み込む） -->
   <script src="js/state.js"></script>
   <script src="js/engine.js"></script>
   <script src="js/render_os.js"></script>
   <script src="js/render_apps.js"></script>
 
   <script>
+    const logEl = document.getElementById("debug-log");
+    const show = (msg) => { logEl.textContent += msg + "\n"; };
     window.addEventListener("error", (e) => {
-      document.body.innerHTML = `<pre style="color:#fff;background:#900;padding:16px;white-space:pre-wrap;">ERROR: ${e.message}\n${e.filename}:${e.lineno}</pre>`;
+      show(`ERR: ${e.message} @ ${e.filename}:${e.lineno}`);
     });
     window.addEventListener("unhandledrejection", (e) => {
-      const reason = e.reason && e.reason.message ? e.reason.message : String(e.reason);
-      document.body.innerHTML = `<pre style="color:#fff;background:#600;padding:16px;white-space:pre-wrap;">PROMISE REJECTION: ${reason}</pre>`;
+      show(`REJ: ${e.reason && e.reason.message ? e.reason.message : e.reason}`);
     });
+    show("DATA: " + Object.keys(window.GAME_DATA || {}).join(","));
+    show("STATE: " + (typeof window.GAME_STATE));
+    show("RENDER_OS: " + (typeof window.RENDER_OS));
+    show("RENDER_APPS: " + (typeof window.RENDER_APPS));
+    show("APP_LEN: " + (document.getElementById("app").innerHTML.length));
   </script>
 </body>
 </html>
