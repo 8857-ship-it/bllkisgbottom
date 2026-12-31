@@ -1,330 +1,346 @@
 (function () {
   const GAME_DATA = window.GAME_DATA || {};
-  const cfg = GAME_DATA.config || {};
-  const scenarios = (GAME_DATA.scenarios && GAME_DATA.scenarios.routes) || {};
+  const accounts = GAME_DATA.accounts || {};
+  const messages = GAME_DATA.messages || {};
+  const records = GAME_DATA.records || {};
+  const scenarios = GAME_DATA.scenarios || {};
+  const routes = scenarios.routes || {};
 
-  let currentState = null;
-  let eventsBound = false;
+  let currentLineTab = "all";
 
-  function ensureDefaults(state) {
-    if (!state.readThreads) state.readThreads = {};
-    if (!state.repliedThreads) state.repliedThreads = {};
-    if (!state.triggeredEgoCalls) state.triggeredEgoCalls = {};
-    if (!state.gramTab) state.gramTab = "main";
-    if (!state.mailFolder) state.mailFolder = "inbox";
-    if (typeof state.passcodeAttempts !== "number") state.passcodeAttempts = 0;
-    if (!state.meta) {
-      state.meta = { loopCount: 1, clearedRoutes: [], unlockedSpecial: false };
+  function getLineCategory(acc) {
+    if (acc.official) return "official";
+    if (acc.isGroup || acc.group || acc.type === "group") return "groups";
+    const name = acc.name || "";
+    if (name === "潔家" || name.includes("サッカー部") || name.includes("グループ")) {
+      return "groups";
     }
-    if (!Array.isArray(state.meta.clearedRoutes)) {
-      state.meta.clearedRoutes = [];
-    }
-    return state;
+    return "friends";
   }
 
-  function saveSafe(state) {
-    if (window.GAME_STATE && typeof window.GAME_STATE.saveState === "function") {
-      window.GAME_STATE.saveState(state);
+  function getTimeLabel(state) {
+    if (window.GAME_STATE && typeof window.GAME_STATE.formatMinutes === "function") {
+      return window.GAME_STATE.formatMinutes(state.minutes);
     }
+    return "";
   }
 
-  function advanceTime(state, minutesDelta = 1, batteryDelta = 0) {
-    if (minutesDelta > 0) {
-      state.minutes += minutesDelta;
-    }
-    const minBattery = cfg.batteryMin ?? 12;
-    if (batteryDelta !== 0) {
-      state.battery = Math.max(minBattery, state.battery - Math.abs(batteryDelta));
-    } else if (minutesDelta > 0) {
-      state.battery = Math.max(minBattery, state.battery - 1);
-    }
+  document.addEventListener("click", (e) => {
+    const tabBtn = e.target.closest("[data-line-tab]");
+    if (!tabBtn) return;
+    const nextTab = tabBtn.getAttribute("data-line-tab") || "all";
+    currentLineTab = nextTab;
 
-    checkEgoCalls(state);
-    checkCheckout(state);
-  }
+    const container = tabBtn.closest(".line-list-screen");
+    if (!container) return;
 
-  function checkEgoCalls(state) {
-    const calls = cfg.egoCalls || [];
-    if (!window.GAME_STATE || typeof window.GAME_STATE.formatMinutes !== "function") {
-      return;
-    }
-    const current = window.GAME_STATE.formatMinutes(state.minutes);
-    calls.forEach((hhmm) => {
-      if (current >= hhmm && !state.triggeredEgoCalls[hhmm]) {
-        state.triggeredEgoCalls[hhmm] = true;
-        state.toast = `着信：絵心さん（${hhmm}）`;
-      }
+    container.querySelectorAll("[data-line-tab]").forEach((btn) => {
+      btn.classList.toggle("is-active", btn.getAttribute("data-line-tab") === nextTab);
     });
+
+    container.querySelectorAll(".line-row").forEach((row) => {
+      const cat = row.getAttribute("data-line-cat") || "friends";
+      row.style.display = nextTab === "all" || cat === nextTab ? "flex" : "none";
+    });
+  });
+
+  function renderAppHeader(title, backAction, rightHtml = "") {
+    return `
+      <div class="app-header">
+        <button class="btn tap-press" data-action="${backAction}">戻る</button>
+        <div style="font-weight:700;font-size:15px;">${title}</div>
+        <div>${rightHtml}</div>
+      </div>
+    `;
   }
 
-  function checkCheckout(state) {
-    if (state.endingId) return;
-    if (state.minutes >= state.checkoutMinutes) {
-      if (!state.lockedRoute) {
-        triggerEnding(state, "ego");
-      }
-    }
-  }
+  function renderTalkList(state) {
+    const ids = Object.keys(accounts).filter((id) => accounts[id].app === "talk");
+    const tabs = [
+      { key: "all", label: "すべて" },
+      { key: "friends", label: "友だち" },
+      { key: "groups", label: "グループ" },
+      { key: "official", label: "公式" }
+    ];
 
-  function markThreadRead(state, threadId, timeCost = 0) {
-    state.readThreads[threadId] = true;
-    if (threadId === "bachira" && !state.bachiraDone) {
-      state.bachiraDone = true;
-      state.hugoNotifyActive = true;
-      state.rinPromptActive = true;
-      state.toast = "新着通知：Vivienne Hugo / 糸師 凛の選択肢が開きました";
-    }
-    if (timeCost > 0) {
-      advanceTime(state, timeCost);
-    }
-  }
+    const tabButtons = tabs.map((t) => `
+      <button type="button" class="line-tab${currentLineTab === t.key ? " is-active" : ""}" data-line-tab="${t.key}">
+        ${t.label}
+      </button>
+    `).join("");
 
-  function lockRoute(state, routeKey) {
-    if (state.lockedRoute) return state.lockedRoute;
-    const route = scenarios[routeKey];
-    if (!route) return null;
-    state.lockedRoute = routeKey;
-    state.repliedThreads[routeKey] = true;
-    advanceTime(state, 2);
-    triggerEnding(state, routeKey);
-    return routeKey;
-  }
-
-  function triggerEnding(state, routeKey) {
-    const route = scenarios[routeKey] || scenarios.ego;
-    state.endingId = route ? route.endingId : "END_EGO";
-    state.screen = "ending";
-
-    if (routeKey && routeKey !== "ego") {
-      if (!state.meta.clearedRoutes.includes(routeKey)) {
-        state.meta.clearedRoutes.push(routeKey);
-      }
-      if (routeKey === "special") {
-        state.meta.unlockedSpecial = true;
-      }
-    }
-    saveSafe(state);
-  }
-
-  function tryUnlockHidden(state, code) {
-    const expected = cfg.passcode || "0342";
-    if (String(code).trim() === expected) {
-      state.hiddenUnlocked = true;
-      state.toast = "非表示アルバムが解錠されました";
-      return true;
-    }
-    state.passcodeAttempts += 1;
-    const limit = cfg.maxPasscodeAttemptsBeforeHint ?? 3;
-    if (state.passcodeAttempts >= limit) {
-      state.toast = "ヒント：迷惑メールの領収書番号（0342）を確認";
-    } else {
-      state.toast = "パスコードが一致しません";
-    }
-    return false;
-  }
-
-  function startNextLoop(state) {
-    const prevMeta = {
-      loopCount: (state.meta.loopCount || 1) + 1,
-      clearedRoutes: state.meta.clearedRoutes.slice(),
-      unlockedSpecial: Boolean(state.meta.unlockedSpecial)
-    };
-    const next = ensureDefaults(window.GAME_STATE.createInitialState(prevMeta));
-    next.screen = "home";
-    next.toast = `${next.meta.loopCount}周目を開始しました`;
-    return next;
-  }
-
-  function getAppEl() {
-    return document.getElementById("app");
-  }
-
-  function showError(message) {
-    const app = getAppEl();
-    if (!app) return;
-    const pre = document.createElement("pre");
-    pre.style.cssText = "color:#fff;background:#700;padding:16px;margin:16px;border-radius:8px;white-space:pre-wrap;font-size:12px;";
-    pre.textContent = String(message);
-    app.innerHTML = "";
-    app.appendChild(pre);
-  }
-
-  function render(state) {
-    const app = getAppEl();
-    if (!app) return;
-    if (!window.RENDER_OS) {
-      showError("RENDER_OS が読み込まれていません");
-      return;
-    }
-
-    try {
-      const status = typeof window.RENDER_OS.renderStatusBar === "function"
-        ? window.RENDER_OS.renderStatusBar(state)
+    const rows = ids.map((id) => {
+      const acc = accounts[id];
+      const cat = getLineCategory(acc);
+      const visible = currentLineTab === "all" || cat === currentLineTab;
+      const list = messages[id] || [];
+      const last = list[list.length - 1];
+      const unread = !state.readThreads[id];
+      const badge = unread
+        ? `<span class="line-unread${acc.muted ? " is-muted" : ""}">1</span>`
         : "";
 
-      const toastHtml = state.screen !== "home" && state.toast
-        ? `<div class="toast-banner" data-action="dismiss-toast">${state.toast}</div>`
-        : "";
-
-      let bodyHtml = "";
-      if (state.screen === "ending" && typeof window.RENDER_OS.renderEndingScreen === "function") {
-        bodyHtml = window.RENDER_OS.renderEndingScreen(state);
-      } else if ((state.screen === "app" || state.screen === "thread") && window.RENDER_APPS && typeof window.RENDER_APPS.renderAppScreen === "function") {
-        bodyHtml = window.RENDER_APPS.renderAppScreen(state);
-      } else if ((state.screen === "home" || state.screen === "app" || state.screen === "thread") && typeof window.RENDER_OS.renderHomeScreen === "function") {
-        bodyHtml = window.RENDER_OS.renderHomeScreen(state);
-      } else if (typeof window.RENDER_OS.renderLockScreen === "function") {
-        bodyHtml = window.RENDER_OS.renderLockScreen(state);
-      } else {
-        showError(`描画関数が見つかりません（screen: ${state.screen}）`);
-        return;
-      }
-
-      app.innerHTML = `
-        <div class="phone-frame">
-          <div class="dynamic-island"></div>
-          ${status}
-          ${toastHtml}
-          ${bodyHtml}
-          <div class="home-indicator"></div>
+      return `
+        <div class="line-row tap-press" data-action="open-thread" data-thread="${id}" data-line-cat="${cat}" style="${visible ? "" : "display:none;"}">
+          <div class="line-avatar" style="background:${acc.iconColor || "#9ca3af"};"></div>
+          <div class="line-row-body">
+            <div class="line-row-name">${acc.pinned ? "📌 " : ""}${acc.name}</div>
+            <div class="line-row-preview">${last ? last.text : ""}</div>
+          </div>
+          <div class="line-row-meta">
+            <span class="line-row-time">${last ? last.time : ""}</span>
+            ${badge}
+          </div>
         </div>
       `;
-    } catch (err) {
-      showError(`RENDER ERROR:\n${err && err.stack ? err.stack : err}`);
+    }).join("");
+
+    return `
+      <div class="screen line-list-screen">
+        <div class="line-list-header">
+          <div class="line-list-top">
+            <button type="button" class="line-back-btn is-blue tap-press" data-action="go-home">‹ ホーム</button>
+            <span class="line-list-clock">${getTimeLabel(state)}</span>
+          </div>
+          <div class="line-list-title">トーク</div>
+          <div class="line-tabs">${tabButtons}</div>
+        </div>
+        <div class="line-list-scroll">${rows}</div>
+      </div>
+    `;
+  }
+
+  function renderTalkThread(state, threadId) {
+    const acc = accounts[threadId] || { name: threadId, app: "talk" };
+    const baseList = messages[threadId] || [];
+    const replied = state.repliedThreads[threadId];
+
+    const bubbles = baseList.map((m, idx) => {
+      const divider = idx === baseList.length - 1 && !state.readThreads[threadId]
+        ? `<div class="line-unread-divider"><span>ここから未読メッセージ</span></div>`
+        : "";
+
+      if (m.from === "me") {
+        return `
+          ${divider}
+          <div class="line-msg-row is-me">
+            ${m.time ? `<span class="line-msg-time">${m.time}</span>` : ""}
+            <div class="line-bubble me">${m.text}</div>
+          </div>
+        `;
+      }
+
+      return `
+        ${divider}
+        <div class="line-msg-row">
+          <div class="line-msg-col">
+            ${m.sender ? `<div class="line-msg-sender">${m.sender}</div>` : ""}
+            <div class="line-bubble">${m.text}</div>
+          </div>
+          ${m.time ? `<span class="line-msg-time">${m.time}</span>` : ""}
+        </div>
+      `;
+    }).join("");
+
+    const replyBubble = replied && routes[threadId]
+      ? `<div class="line-msg-row is-me"><div class="line-bubble me">${routes[threadId].replyText}</div></div>`
+      : "";
+
+    let actions = "";
+    if (acc.official) {
+      actions = `
+        <div class="rich-menu">
+          <button class="btn tap-press" data-action="toast" data-msg="新作スパイクの案内を表示しました">新作を見る</button>
+          <button class="btn tap-press" data-action="toast" data-msg="キャンペーン対象外です">特典確認</button>
+        </div>
+      `;
+    } else if (routes[threadId] && threadId !== "ego") {
+      const label = threadId === "nagi" ? "返信して通話・風呂場を確認" : "この相手に返信して確定";
+      actions = `
+        <div class="rich-menu" style="grid-template-columns:1fr;">
+          <button class="btn tap-press key-hit" data-action="lock-route" data-route="${threadId}">${label}</button>
+        </div>
+      `;
+    } else if (scenarios.hints && scenarios.hints[threadId]) {
+      actions = `
+        <div class="rich-menu" style="grid-template-columns:1fr;">
+          <div class="line-hint-text">目撃メモ：${scenarios.hints[threadId]}</div>
+        </div>
+      `;
     }
+
+    return `
+      <div class="screen line-chat-screen">
+        <div class="line-chat-header">
+          <button type="button" class="line-back-btn is-white tap-press" data-action="open-app">‹ トーク</button>
+          <div class="line-chat-title">${acc.name}</div>
+          <div class="line-chat-spacer"></div>
+        </div>
+        <div class="line-chat-scroll">${bubbles}${replyBubble}</div>
+        ${actions}
+      </div>
+    `;
   }
 
-  function bindEvents() {
-    if (eventsBound) return;
-    eventsBound = true;
-
-    document.addEventListener("click", (e) => {
-      const target = e.target.closest("[data-action]");
-      if (!target || !currentState) return;
-
-      const action = target.dataset.action;
-
-      if (action === "unlock") {
-        currentState.screen = "home";
-        saveSafe(currentState);
-        render(currentState);
-      } else if (action === "lock") {
-        currentState.screen = "lock";
-        saveSafe(currentState);
-        render(currentState);
-      } else if (action === "go-home") {
-        currentState.screen = "home";
-        currentState.activeApp = "";
-        currentState.activeThread = "";
-        saveSafe(currentState);
-        render(currentState);
-      } else if (action === "dismiss-toast") {
-        currentState.toast = "";
-        saveSafe(currentState);
-        render(currentState);
-      } else if (action === "next-loop") {
-        currentState = startNextLoop(currentState);
-        saveSafe(currentState);
-        render(currentState);
-      } else if (action === "open-app") {
-        const appId = target.dataset.app || currentState.activeApp || "talk";
-        currentState.activeApp = appId;
-        currentState.activeThread = "";
-        currentState.screen = "app";
-        saveSafe(currentState);
-        render(currentState);
-      } else if (action === "open-thread") {
-        const threadId = target.dataset.thread;
-        if (!threadId) return;
-        const acc = (GAME_DATA.accounts && GAME_DATA.accounts[threadId]) || {};
-        const wasUnread = !currentState.readThreads[threadId];
-        const timeCost = wasUnread && typeof acc.timeCost === "number" ? acc.timeCost : 0;
-        currentState.activeThread = threadId;
-        currentState.screen = "thread";
-        markThreadRead(currentState, threadId, timeCost);
-        saveSafe(currentState);
-        render(currentState);
-      } else if (action === "gram-tab") {
-        currentState.gramTab = target.dataset.tab || "main";
-        saveSafe(currentState);
-        render(currentState);
-      } else if (action === "mail-folder") {
-        currentState.mailFolder = target.dataset.folder || "inbox";
-        saveSafe(currentState);
-        render(currentState);
-      } else if (action === "toast") {
-        currentState.toast = target.dataset.msg || "";
-        saveSafe(currentState);
-        render(currentState);
-      } else if (action === "lock-route") {
-        const routeKey = target.dataset.route;
-        if (!routeKey) return;
-        lockRoute(currentState, routeKey);
-        saveSafe(currentState);
-        render(currentState);
-      } else if (action === "unlock-photo") {
-        const input = document.getElementById("photo-pass-input");
-        tryUnlockHidden(currentState, input ? input.value : "");
-        saveSafe(currentState);
-        render(currentState);
-      } else if (action === "unlock-special") {
-        const input = document.getElementById("special-pass-input");
-        if (tryUnlockHidden(currentState, input ? input.value : "")) {
-          const locked = lockRoute(currentState, "special");
-          if (!locked) {
-            triggerEnding(currentState, "special");
-          }
-        }
-        saveSafe(currentState);
-        render(currentState);
-      }
-    });
-  }
-
-  function init() {
-    try {
-      if (!window.GAME_STATE) {
-        showError("GAME_STATE が読み込まれていません");
-        return;
-      }
-
-      const meta = typeof window.GAME_STATE.loadMeta === "function"
-        ? window.GAME_STATE.loadMeta()
-        : { loopCount: 1, clearedRoutes: [], unlockedSpecial: false };
-
-      let state = typeof window.GAME_STATE.loadState === "function"
-        ? window.GAME_STATE.loadState()
-        : null;
-
-      if (!state || !state.screen || !state.meta || !Array.isArray(state.meta.clearedRoutes)) {
-        if (typeof window.GAME_STATE.createInitialState !== "function") {
-          showError("GAME_STATE.createInitialState が見つかりません");
-          return;
-        }
-        state = window.GAME_STATE.createInitialState(meta);
-      }
-
-      currentState = ensureDefaults(state);
-      bindEvents();
-      render(currentState);
-    } catch (err) {
-      showError(`INIT ERROR:\n${err && err.stack ? err.stack : err}`);
+  function renderThreadList(state, appKey, title) {
+    if (appKey === "talk") {
+      return renderTalkList(state);
     }
+
+    const ids = Object.keys(accounts).filter((id) => accounts[id].app === appKey);
+    const rows = ids.map((id) => {
+      const acc = accounts[id];
+      const list = messages[id] || [];
+      const last = list[list.length - 1];
+      const unread = !state.readThreads[id];
+      const badge = unread && !acc.muted
+        ? `<span class="badge" style="position:static;">1</span>`
+        : unread && acc.muted
+          ? `<span class="badge muted" style="position:static;">1</span>`
+          : "";
+
+      return `
+        <div class="thread-row tap-press" data-action="open-thread" data-thread="${id}">
+          <div class="avatar-solid" style="background:${acc.iconColor || "#3f3f46"};"></div>
+          <div style="flex:1;min-width:0;">
+            <div style="display:flex;justify-content:space-between;gap:8px;">
+              <strong style="font-size:14px;">${acc.pinned ? "📌 " : ""}${acc.name}</strong>
+              <span style="font-size:11px;color:var(--text-sub);">${last ? last.time : ""}</span>
+            </div>
+            <div style="font-size:12px;color:var(--text-sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+              ${last ? last.text : ""}
+            </div>
+          </div>
+          ${badge}
+        </div>
+      `;
+    }).join("");
+
+    let extraBanner = "";
+    if (appKey === "gram") {
+      extraBanner = `
+        <div style="display:flex;gap:8px;margin-bottom:10px;">
+          <button class="btn tap-press" style="flex:1;" data-action="gram-tab" data-tab="main">メイン</button>
+          <button class="btn tap-press" style="flex:1;" data-action="gram-tab" data-tab="requests">
+            リクエスト${state.meta.loopCount >= 2 ? "（捨て垢あり）" : ""}
+          </button>
+        </div>
+      `;
+      if (state.gramTab === "requests") {
+        const secretBox = state.meta.loopCount >= 2 ? `
+          <div class="bubble" style="max-width:100%;margin-top:8px;">
+            <div style="font-size:11px;color:var(--text-sub);">差出人不明アカウント</div>
+            <div>昨夜の記録、まだ残ってる。パスコードは 0342。</div>
+            <div style="display:flex;gap:8px;margin-top:10px;">
+              <input id="special-pass-input" class="btn" style="flex:1;cursor:text;" placeholder="4桁パスコード" maxlength="4" />
+              <button class="btn tap-press" data-action="unlock-special">解錠</button>
+            </div>
+          </div>
+        ` : `<div style="font-size:13px;color:var(--text-sub);">応援・祝福メッセージ（未承認）</div>`;
+
+        return `
+          <div class="screen">
+            ${renderAppHeader(title, "go-home")}
+            <div class="scroll-area">${extraBanner}${secretBox}</div>
+          </div>
+        `;
+      }
+    }
+
+    return `
+      <div class="screen">
+        ${renderAppHeader(title, "go-home")}
+        <div class="scroll-area">${extraBanner}${rows}</div>
+      </div>
+    `;
   }
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", init);
-  } else {
-    init();
+  function renderThreadView(state, threadId) {
+    const acc = accounts[threadId] || { name: threadId, app: "talk" };
+    if (acc.app === "talk") {
+      return renderTalkThread(state, threadId);
+    }
+
+    const baseList = messages[threadId] || [];
+    const replied = state.repliedThreads[threadId];
+
+    const bubbles = baseList.map((m, idx) => {
+      const divider = idx === baseList.length - 1 && !state.readThreads[threadId]
+        ? `<div class="unread-divider">ここから未読メッセージ</div>`
+        : "";
+      const cls = m.from === "me" ? "bubble me" : "bubble";
+      const sender = m.sender ? `<div style="font-size:11px;color:var(--text-sub);margin-bottom:2px;">${m.sender}</div>` : "";
+      return `${divider}<div class="${cls}">${sender}<div>${m.text}</div><div style="font-size:10px;color:var(--text-sub);margin-top:4px;">${m.time || ""}</div></div>`;
+    }).join("");
+
+    const replyBubble = replied && routes[threadId]
+      ? `<div class="bubble me"><div>${routes[threadId].replyText}</div></div>`
+      : "";
+
+    let actions = "";
+    if (acc.official) {
+      actions = `
+        <div class="rich-menu">
+          <button class="btn tap-press" data-action="toast" data-msg="新作スパイクの案内を表示しました">新作を見る</button>
+          <button class="btn tap-press" data-action="toast" data-msg="キャンペーン対象外です">特典確認</button>
+        </div>
+      `;
+    } else if (routes[threadId] && threadId !== "ego") {
+      const label = threadId === "nagi" ? "返信して通話・風呂場を確認" : "この相手に返信して確定";
+      actions = `
+        <div class="rich-menu" style="grid-template-columns:1fr;">
+          <button class="btn tap-press key-hit" data-action="lock-route" data-route="${threadId}">${label}</button>
+        </div>
+      `;
+    } else if (scenarios.hints && scenarios.hints[threadId]) {
+      actions = `
+        <div class="rich-menu" style="grid-template-columns:1fr;">
+          <div style="font-size:12px;color:var(--text-sub);">目撃メモ：${scenarios.hints[threadId]}</div>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="screen">
+        ${renderAppHeader(acc.name, "open-app", "")}
+        <div class="scroll-area">${bubbles}${replyBubble}</div>
+        ${actions}
+      </div>
+    `;
   }
 
-  window.GAME_ENGINE = {
-    advanceTime,
-    markThreadRead,
-    lockRoute,
-    triggerEnding,
-    tryUnlockHidden,
-    startNextLoop,
-    render
-  };
-})();
+  function renderMailApp(state) {
+    const folder = state.mailFolder || "inbox";
+    const list = (records.mail && records.mail[folder]) || [];
+    const items = list.map((m) => `
+      <div class="thread-row">
+        <div style="flex:1;">
+          <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-sub);">
+            <span>${m.label || ""} ${m.star ? "★" : ""}</span>
+            <span>${m.time || ""}</span>
+          </div>
+          <div style="font-weight:700;font-size:14px;margin:2px 0;">${m.subject}</div>
+          <div style="font-size:12px;color:var(--text-sub);">${m.body}</div>
+        </div>
+      </div>
+    `).join("");
+
+    return `
+      <div class="screen">
+        ${renderAppHeader("Mail", "go-home")}
+        <div class="scroll-area">
+          <div style="display:flex;gap:8px;margin-bottom:10px;">
+            <button class="btn tap-press" data-action="mail-folder" data-folder="inbox">受信</button>
+            <button class="btn tap-press" data-action="mail-folder" data-folder="drafts">下書き</button>
+            <button class="btn tap-press" data-action="mail-folder" data-folder="spam">迷惑</button>
+          </div>
+          ${items}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderMapApp(state) {
+    const m = (records && records.map) || (window.GAME_DATA && window.GAME_DATA.map) || {
+      hotelName: "Hotel Palm Crown",
+      area: "現在地：ホテル客室",
